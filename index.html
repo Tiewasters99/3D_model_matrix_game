@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Knowledge Race Cube - Wafer Aesthetic</title>
+    <title>The Model Matrix - Pedagogical Enhancement</title>
     <style>
         body {
             margin: 0;
             padding: 0;
-            background: #000005; /* Very dark background to emphasize glow */
+            background: #000005;
             font-family: 'Courier New', monospace;
             color: #fff;
             overflow: hidden;
@@ -43,14 +43,31 @@
         .player-color { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; }
         .player-input, .answer-input { background: #10101a; border: 1px solid #444455; color: #fff; padding: 8px; border-radius: 5px; box-sizing: border-box; }
         .player-input { flex: 1; }
-        .answer-input { width: 100%; padding: 12px; font-size: 16px; }
+        .answer-input { width: 100%; padding: 12px; font-size: 16px; transition: background-color 0.3s; }
         
+        /* Highlight for revealed answer */
+        .answer-revealed {
+            background-color: #FFC107 !important;
+            color: #000 !important;
+            font-weight: bold;
+        }
+
         /* Button Styles */
-        .control-btn, .submit-btn { cursor: pointer; border-radius: 5px; color: #fff; border: none; padding: 10px 16px; margin-right: 5px; }
+        .control-btn, .submit-btn, .reveal-btn { cursor: pointer; border-radius: 5px; color: #fff; border: none; padding: 10px 16px; margin-right: 5px; }
         .control-btn { background: #2a2a3a; border: 1px solid #555566; }
         .control-btn.active { background: #4CAF50; }
-        .submit-btn { background: #4CAF50; padding: 12px 20px; font-size: 16px; margin-top: 10px; }
-        .submit-btn:disabled { background: #555; cursor: not-allowed; }
+        
+        .button-container {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .submit-btn { background: #4CAF50; padding: 12px 20px; font-size: 16px; flex: 2; }
+        /* New Reveal Button Styling */
+        .reveal-btn { background: #FF9800; padding: 12px 10px; font-size: 12px; flex: 1; }
+        
+        .submit-btn:disabled, .reveal-btn:disabled { background: #555 !important; cursor: not-allowed; }
         
         /* Question Panel Styles */
         .question-panel {
@@ -166,7 +183,7 @@
     <div id="gameContainer">
         <div id="ui">
             <div class="game-setup" id="setupPanel">
-                <h3>Knowledge Race Setup</h3>
+                <h3>The Model Matrix Setup</h3>
                 
                 <div class="player-setup">
                     <div class="player-color" style="background: #FF3333;"></div>
@@ -178,7 +195,7 @@
                     <input type="text" class="player-input" data-player="1" placeholder="Blue Player Name" value="Player 2">
                 </div>
                  
-                <div class="game-controls">
+                <div class="game-controls" style="margin-bottom: 15px;">
                     <button class="control-btn active" onclick="setGameMode('best1')">Single Race</button>
                     <button class="control-btn" onclick="setGameMode('best3')">Best of 3</button>
                 </div>
@@ -189,8 +206,12 @@
             <div class="question-panel" id="questionPanel">
                 <div class="question" id="currentQuestion">Loading...</div>
                 <input type="text" class="answer-input" id="answerInput" placeholder="Your answer...">
-                <button class="submit-btn" id="submitBtn" onclick="submitAnswer()">Submit Answer</button>
                 
+                <div class="button-container">
+                    <button class="submit-btn" id="submitBtn" onclick="submitAnswer()">Submit Answer</button>
+                    <button class="reveal-btn" id="revealBtn" onclick="revealAnswer()">Reveal (Cost: 150)</button>
+                </div>
+
                 <div class="combo-meter">
                     Combo: <span id="comboCount">0</span> | Multiplier: <span class="combo-multiplier" id="comboMultiplier">1x</span>
                 </div>
@@ -242,19 +263,27 @@
 
         function playSound(type, frequency = 440, duration = 0.1, gain = 0.2) {
             if (!audioContext) return;
-            if (audioContext.state === 'suspended') {
-                audioContext.resume();
+             if (audioContext.state === 'suspended') {
+                try {
+                    audioContext.resume();
+                } catch (e) {
+                    console.warn("Could not resume audio context:", e);
+                }
             }
-            const oscillator = audioContext.createOscillator();
-            const gainNode = audioContext.createGain();
-            oscillator.connect(gainNode);
-            gainNode.connect(audioContext.destination);
-            oscillator.type = type;
-            oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
-            gainNode.gain.setValueAtTime(gain, audioContext.currentTime);
-            gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + duration);
-            oscillator.start(audioContext.currentTime);
-            oscillator.stop(audioContext.currentTime + duration);
+            try {
+                const oscillator = audioContext.createOscillator();
+                const gainNode = audioContext.createGain();
+                oscillator.connect(gainNode);
+                gainNode.connect(audioContext.destination);
+                oscillator.type = type;
+                oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
+                gainNode.gain.setValueAtTime(gain, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + duration);
+                oscillator.start(audioContext.currentTime);
+                oscillator.stop(audioContext.currentTime + duration);
+            } catch (e) {
+                 console.warn("Error playing sound:", e);
+            }
         }
 
         // --- Game State & Configuration ---
@@ -262,6 +291,7 @@
             maxLevels: 10,
             questionsPerLevel: 3,
             baseScore: 100,
+            answerRevealCost: 150, // NEW: Cost to purchase the answer
             comboMilestone: 3,
             hallucinationIntensity: 8,
             sabotageDuration: 2000,
@@ -284,6 +314,7 @@
             gameActive: false,
             startTime: null,
             currentQuestion: null,
+            questionDeck: [], // NEW: Shuffled deck for guaranteed repetition
             transitionDelay: false
         };
 
@@ -305,13 +336,11 @@
 
         // --- Three.js Setup ---
         const scene = new THREE.Scene();
-        // Reduced fog density for a cleaner, starker look
         scene.fog = new THREE.Fog(0x000005, 20, 50); 
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         
         renderer.setSize(window.innerWidth, window.innerHeight);
-        // Set tone mapping for High Dynamic Range (HDR) feel, essential for bloom
         renderer.toneMapping = THREE.ReinhardToneMapping;
         renderer.toneMappingExposure = Math.pow(1.1, 4.0);
         renderer.setClearColor(0x000005, 1.0);
@@ -323,17 +352,13 @@
         function setupPostProcessing() {
             const renderScene = new THREE.RenderPass(scene, camera);
 
-            // Configure the Bloom Pass for the "Silvery Glow"
             bloomPass = new THREE.UnrealBloomPass(
                 new THREE.Vector2(window.innerWidth, window.innerHeight),
-                1.5, // Strength
-                0.4, // Radius
-                0.1  // Threshold
+                1.5, 0.4, 0.1
             );
             
-            // Adjust parameters for the desired aesthetic
             bloomPass.threshold = 0.15;
-            bloomPass.strength = 1.8; // Increased strength for dramatic effect
+            bloomPass.strength = 1.8;
             bloomPass.radius = 0.6;
 
             composer = new THREE.EffectComposer(renderer);
@@ -341,10 +366,10 @@
             composer.addPass(bloomPass);
         }
 
-        // Lighting (Cooler, more sterile lighting)
-        const ambientLight = new THREE.AmbientLight(0x404050, 1.0); // Slight blue tint
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0x404050, 1.0);
         scene.add(ambientLight);
-        const directionalLight = new THREE.DirectionalLight(0xffffff, 1.5); // Bright white directional
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 1.5);
         directionalLight.position.set(5, 15, 7);
         scene.add(directionalLight);
 
@@ -358,36 +383,30 @@
         let cameraTarget = new THREE.Vector3(0, 0, 0);
         let cameraAngle = Math.PI / 4;
         let cameraHeight = 5;
-        let cameraDistance = 15; // Slightly further back to see the whole structure
+        let cameraDistance = 15;
 
         // --- 3D Initialization Functions ---
 
-        // Revised function to create a dense, wafer-like structure
         function createCubeStructure() {
-            // Increased density for the "computer chip" look
             const pointsPerSide = 20; 
             const spacing = 0.4;
-            const levelHeight = 4.0; // Increased height separation
+            const levelHeight = 4.0;
             const structureWidth = (pointsPerSide - 1) * spacing;
 
-            // Create 10 levels
             for (let level = 0; level < config.maxLevels; level++) {
                 const levelPoints = [];
                 const levelY = level * levelHeight - (config.maxLevels * levelHeight / 2);
                 
-                // Create a dense grid of points for this level
                 for (let i = 0; i < pointsPerSide; i++) {
                     for (let j = 0; j < pointsPerSide; j++) {
                         
-                        // Use very small spheres for the points
                         const pointGeometry = new THREE.SphereGeometry(0.04, 6, 6);
                         
-                        // Material: Bright Silvery White and Highly Emissive
                         const pointMaterial = new THREE.MeshPhongMaterial({ 
-                            color: 0xFFFFFF,        // Base color: White
-                            emissive: 0xCCCCCC,     // Emissive color: Silver/Grey
-                            emissiveIntensity: 1.5, // High intensity to trigger bloom
-                            shininess: 100,         // Metallic look
+                            color: 0xFFFFFF,
+                            emissive: 0xCCCCCC,
+                            emissiveIntensity: 1.5,
+                            shininess: 100,
                             transparent: true,
                             opacity: 0.9
                         });
@@ -409,8 +428,8 @@
 
         function initializePlayers() {
             const initialPlayers = [
-                { color: 0xFF3333 }, // Bright Red
-                { color: 0x3333FF }  // Bright Blue
+                { color: 0xFF3333 },
+                { color: 0x3333FF }
             ];
 
             const inputs = document.querySelectorAll('.player-input');
@@ -433,11 +452,10 @@
 
             gameState.players.forEach((player, index) => {
                 const ballGeometry = new THREE.SphereGeometry(0.40, 32, 32);
-                // Material for "Balls of Light" - Highly emissive
                 const ballMaterial = new THREE.MeshPhongMaterial({ 
                     color: player.color,
                     emissive: player.color,
-                    emissiveIntensity: 2.5, // Very bright to ensure strong colored glow
+                    emissiveIntensity: 2.5,
                     shininess: 50,
                     transparent: true,
                     opacity: 1.0
@@ -454,14 +472,11 @@
         function positionPlayerBalls() {
             const levelHeight = 4.0;
             const baseY = - (config.maxLevels * levelHeight / 2);
-            // Position players slightly outside the dense wafer structure
             const radius = 5.5; 
 
             gameState.players.forEach((player, index) => {
-                // Position slightly above the wafer surface
                 const targetY = baseY + (player.level - 1) * levelHeight + 0.5;
                 
-                // Add offset based on progress within the level
                 const progressOffset = (player.questionsAnswered / config.questionsPerLevel) * (levelHeight * 0.8);
                 
                 const angle = (index / gameState.players.length) * Math.PI * 2;
@@ -478,7 +493,6 @@
             });
         }
 
-        // Initialize Particle System
         function initParticles() {
             const particleCount = 1000;
             const geometry = new THREE.BufferGeometry();
@@ -493,7 +507,6 @@
 
             geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
             geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-            // Storing custom attributes on the geometry for CPU update
             geometry.userData = { velocities: velocities, lifetimes: lifetimes };
 
 
@@ -501,7 +514,7 @@
                 size: 0.2,
                 vertexColors: true,
                 transparent: true,
-                blending: THREE.AdditiveBlending, // Essential for glowy particles
+                blending: THREE.AdditiveBlending,
                 depthTest: false
             });
 
@@ -509,16 +522,38 @@
             scene.add(particleSystem);
         }
 
-        // --- Game Logic Functions (Unchanged from previous implementation) ---
+        // --- Game Logic Functions ---
+
+        // Helper function to shuffle an array (Fisher-Yates Shuffle)
+        function shuffleArray(array) {
+            let clonedArray = [...array];
+            for (let i = clonedArray.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [clonedArray[i], clonedArray[j]] = [clonedArray[j], clonedArray[i]];
+            }
+            return clonedArray;
+        }
+
+        // Initialize the shuffled deck system
+        function initializeQuestionDeck() {
+            // Shuffle the general bank to create the deck for this race
+            gameState.questionDeck = shuffleArray(questionBanks.general);
+        }
 
         function setGameMode(mode) {
             gameState.mode = mode;
-            document.querySelectorAll('.control-btn').forEach(btn => btn.classList.remove('active'));
+             document.querySelectorAll('.control-btn').forEach(btn => {
+                // Ensure we only target the game mode buttons
+                if (btn.onclick && btn.onclick.toString().includes('setGameMode')) {
+                    btn.classList.remove('active');
+                }
+            });
             event.target.classList.add('active');
         }
 
         function startGame() {
             initializePlayers();
+            initializeQuestionDeck(); // Initialize the deck
 
             gameState.gameStarted = true;
             gameState.gameActive = true;
@@ -527,22 +562,36 @@
             document.getElementById('setupPanel').style.display = 'none';
             document.getElementById('questionPanel').classList.add('active');
             
+            // Update the Reveal button text with the configured cost
+            document.getElementById('revealBtn').textContent = `Reveal (Cost: ${config.answerRevealCost})`;
+
             playSound('sine', 600, 0.5);
             startTurn();
         }
 
+        // Updated to draw from the shuffled deck
         function nextQuestion() {
-            const questionBank = questionBanks.general;
-            const randomQ = questionBank[Math.floor(Math.random() * questionBank.length)];
-            gameState.currentQuestion = randomQ;
+             // Check if the deck is empty, if so, reshuffle
+            if (gameState.questionDeck.length === 0) {
+                initializeQuestionDeck();
+                notify("Reshuffling question deck!", "#AAAAAA");
+            }
             
-            document.getElementById('currentQuestion').textContent = randomQ.q;
+            // Draw the next question from the deck (LIFO)
+            const nextQ = gameState.questionDeck.pop();
+            gameState.currentQuestion = nextQ;
+            
+            document.getElementById('currentQuestion').textContent = nextQ.q;
         }
 
         function startTurn() {
             if (!gameState.gameActive) return;
 
             const player = gameState.players[gameState.currentPlayer];
+            const answerInput = document.getElementById('answerInput');
+            
+            // Clear any previous highlights
+            answerInput.classList.remove('answer-revealed');
 
             player.effects.boost = false; 
 
@@ -554,35 +603,51 @@
                 }
             }
 
+            const submitBtn = document.getElementById('submitBtn');
+            const revealBtn = document.getElementById('revealBtn');
+
             if (player.effects.slowed) {
                 notify(`${player.name} is slowed! Turn delayed...`, "#00FFFF");
                 playSound('square', 150, 0.5);
                 gameState.transitionDelay = true;
-                document.getElementById('submitBtn').disabled = true;
-                document.getElementById('answerInput').disabled = true;
+                submitBtn.disabled = true;
+                revealBtn.disabled = true;
+                answerInput.disabled = true;
                 
                 setTimeout(() => {
                     player.effects.slowed = false;
                     gameState.transitionDelay = false;
-                    document.getElementById('submitBtn').disabled = false;
-                    document.getElementById('answerInput').disabled = false;
+                    // Re-enable inputs (revealBtn state handled in updateDisplay)
+                    submitBtn.disabled = false;
+                    answerInput.disabled = false;
                     updateDisplay();
-                    // Ensure focus only if the panel is still active
                     if (document.getElementById('questionPanel').classList.contains('active')) {
-                        document.getElementById('answerInput').focus();
+                        answerInput.focus();
                     }
                 }, config.sabotageDuration);
             } else {
-                document.getElementById('submitBtn').disabled = false;
-                document.getElementById('answerInput').disabled = false;
+                submitBtn.disabled = false;
+                // revealBtn state handled in updateDisplay
+                answerInput.disabled = false;
                  if (document.getElementById('questionPanel').classList.contains('active')) {
-                     document.getElementById('answerInput').focus();
+                     answerInput.focus();
                 }
             }
 
             nextQuestion();
             updateDisplay();
-            document.getElementById('answerInput').value = '';
+            answerInput.value = '';
+        }
+
+        // Centralized function to handle moving to the next player
+        function transitionToNextPlayer(delay = 600) {
+            gameState.currentPlayer = (gameState.currentPlayer + 1) % gameState.players.length;
+            gameState.transitionDelay = true;
+            updateDisplay();
+            setTimeout(() => {
+                gameState.transitionDelay = false;
+                startTurn();
+            }, delay);
         }
 
         function submitAnswer() {
@@ -600,15 +665,51 @@
                 handleWrongAnswer(player);
             }
             
-            gameState.currentPlayer = (gameState.currentPlayer + 1) % gameState.players.length;
-            
-            gameState.transitionDelay = true;
-            updateDisplay();
-            setTimeout(() => {
-                gameState.transitionDelay = false;
-                startTurn();
-            }, 600);
+            transitionToNextPlayer();
         }
+
+        // NEW: Functionality to purchase the answer
+        function revealAnswer() {
+            if (gameState.transitionDelay || !gameState.gameActive) return;
+
+            const player = gameState.players[gameState.currentPlayer];
+
+            // Redundant check (button should be disabled), but safe practice
+            if (player.score < config.answerRevealCost) {
+                notify("Not enough points!", "#DC3545");
+                return;
+            }
+
+            // 1. Deduct the cost
+            player.score -= config.answerRevealCost;
+            
+            // 2. Provide Feedback (Sound and Visual)
+            playSound('sawtooth', 300, 0.1);
+            playSound('sawtooth', 400, 0.15); // "Transaction" sound
+
+            const correctAnswer = gameState.currentQuestion.a;
+            notify(`Answer Purchased: ${correctAnswer}. Study it!`, "#FF9800");
+            
+            // Show answer in the input field and highlight it
+            const answerInput = document.getElementById('answerInput');
+            answerInput.value = correctAnswer;
+            answerInput.classList.add('answer-revealed');
+
+            // 3. Apply Consequences
+            if (player.combo > 0) {
+                 notify("Combo broken by Reveal.", "#FF9800");
+            }
+            player.combo = 0; 
+
+            // 4. Handle Advancement (Treat as a pass, but with distinct visuals)
+            // Use orange particles for reveals (smaller burst)
+            triggerParticleBurst(playerBalls[gameState.currentPlayer].position, 0xFF9800, 40);
+            handleAdvancement(player, true); 
+
+            // 5. Move to next player (slightly longer delay to read the answer)
+            transitionToNextPlayer(1200); 
+        }
+
 
         function handleCorrectAnswer(player) {
             player.combo++;
@@ -617,7 +718,6 @@
             
             const pointsEarned = config.baseScore * multiplier * boostMultiplier;
             player.score += pointsEarned;
-            player.questionsAnswered++;
 
             let feedbackMsg = `Correct! +${pointsEarned}`;
             if (boostMultiplier > 1) feedbackMsg = `BOOSTED! ${feedbackMsg}`;
@@ -631,6 +731,13 @@
                 grantRandomPowerup(player);
             }
 
+            handleAdvancement(player);
+        }
+
+        // Centralized advancement logic (used by Correct Answer and Reveal Answer)
+        function handleAdvancement(player, isReveal = false) {
+            player.questionsAnswered++;
+
             if (player.questionsAnswered >= config.questionsPerLevel) {
                 player.level++;
                 player.questionsAnswered = 0;
@@ -640,14 +747,17 @@
                     return;
                 } else {
                     gameState.currentLevel = Math.max(gameState.currentLevel, player.level);
-                    notify(`${player.name} reached Level ${player.level}!`, "#007BFF");
-                    playSound('sine', 1000, 0.3);
+                    // Only show full level up notification/sound if it wasn't just a reveal
+                    if (!isReveal) {
+                        notify(`${player.name} reached Level ${player.level}!`, "#007BFF");
+                        playSound('sine', 1000, 0.3);
+                    }
                     updateEnvironmentVisuals();
                 }
             }
-
             positionPlayerBalls();
         }
+
 
         function handleWrongAnswer(player) {
             if (player.effects.shield) {
@@ -727,14 +837,20 @@
         function applySabotageHallucinate() {
             let leader = null;
             let maxLevel = -1;
+            let highestScoreAtMaxLevel = -1;
+
+             // Find the leader(s) who aren't the current player
             gameState.players.forEach(p => {
-               if (p.id !== gameState.currentPlayer && p.level > maxLevel) {
-                   maxLevel = p.level;
-                   leader = p;
-               }
-               else if (p.id !== gameState.currentPlayer && p.level === maxLevel && leader && p.score > leader.score) {
-                   leader = p;
-               }
+                if (p.id !== gameState.currentPlayer) {
+                    if (p.level > maxLevel) {
+                        maxLevel = p.level;
+                        highestScoreAtMaxLevel = p.score;
+                        leader = p;
+                    } else if (p.level === maxLevel && p.score > highestScoreAtMaxLevel) {
+                        highestScoreAtMaxLevel = p.score;
+                        leader = p;
+                    }
+                }
             });
 
             if (leader) {
@@ -750,7 +866,7 @@
             }
         }
 
-        // --- Game Management Functions (Unchanged) ---
+        // --- Game Management Functions ---
 
         function playerWins(playerIndex) {
             const winner = gameState.players[playerIndex];
@@ -799,6 +915,8 @@
                 player.effects = { shield: false, boost: false, hallucination: 0, slowed: false };
             });
             
+            initializeQuestionDeck(); // Reshuffle for the new race
+
             gameState.currentLevel = 1;
             gameState.currentPlayer = 0;
             gameState.startTime = Date.now();
@@ -824,7 +942,7 @@
             document.getElementById('questionPanel').classList.remove('active');
         }
 
-        // --- UI Update Functions (Unchanged) ---
+        // --- UI Update Functions ---
 
          function notify(message, color = "#ffffff") {
             const notificationArea = document.getElementById('notificationArea');
@@ -854,6 +972,15 @@
             document.getElementById('currentPlayerLevel').textContent = currentPlayer.level;
             document.getElementById('questionsLeft').textContent = config.questionsPerLevel - currentPlayer.questionsAnswered;
             
+            // Update Reveal Button State
+            const revealBtn = document.getElementById('revealBtn');
+            if (gameState.transitionDelay || currentPlayer.effects.slowed) {
+                revealBtn.disabled = true;
+            } else {
+                // Enable only if the player can afford it
+                revealBtn.disabled = currentPlayer.score < config.answerRevealCost;
+            }
+
             updateLeaderboard();
             updateComboMeter(currentPlayer);
             updatePowerupInventory(currentPlayer);
@@ -936,7 +1063,6 @@
 
         // --- Visual Enhancement Functions ---
 
-        // Dynamic Camera Control (Slightly adjusted for the new structure size)
         function updateCamera() {
             if (!gameState.gameStarted) return;
 
@@ -956,7 +1082,7 @@
             cameraDistance += (targetDistance - cameraDistance) * 0.05;
             cameraHeight += (targetHeight - cameraHeight) * 0.05;
 
-            cameraAngle += 0.0015; // Slow rotation
+            cameraAngle += 0.0015;
             const targetX = Math.cos(cameraAngle) * cameraDistance;
             const targetZ = Math.sin(cameraAngle) * cameraDistance;
             
@@ -971,22 +1097,18 @@
             camera.lookAt(currentLookAt);
         }
 
-        // Progressive Environment Visuals (Adjusted for the new materials)
         function updateEnvironmentVisuals() {
             const progress = gameState.currentLevel / config.maxLevels;
             ambientLight.intensity = 1.0 + progress * 0.5;
 
-            // Define colors for the silvery aesthetic
             const baseColor = new THREE.Color(0xFFFFFF);
             const baseEmissive = new THREE.Color(0xCCCCCC);
             const baseIntensity = 1.5;
 
-            // Active level gets a cyan/blue tint and brighter glow
             const activeColor = new THREE.Color(0xFFFFFF); 
-            const activeEmissive = new THREE.Color(0xAAFFFF); // Cyan glow
+            const activeEmissive = new THREE.Color(0xAAFFFF);
             const activeIntensity = 3.0;
 
-            // Completed levels become darker, less emissive
             const completedColor = new THREE.Color(0xAAAAAA);
             const completedEmissive = new THREE.Color(0x444444);
             const completedIntensity = 0.5;
@@ -1006,7 +1128,6 @@
                     targetIntensity = completedIntensity;
                 }
 
-                // Smoothly transition colors and intensity
                 levelPoints.forEach(point => {
                     point.material.color.lerp(targetColor, 0.1);
                     point.material.emissive.lerp(targetEmissive, 0.1);
@@ -1015,12 +1136,11 @@
             });
         }
 
-        // Particle Effects (CPU Managed)
-        function triggerParticleBurst(position, color) {
-            const particleCount = 80;
+        // Particle Effects (Updated to allow optional count)
+        function triggerParticleBurst(position, color, count = 80) {
+            const particleCount = count;
             const positions = particleSystem.geometry.attributes.position.array;
             const colors = particleSystem.geometry.attributes.color.array;
-            // Accessing custom data from userData
             const velocities = particleSystem.geometry.userData.velocities;
             const lifetimes = particleSystem.geometry.userData.lifetimes;
 
@@ -1078,7 +1198,7 @@
             }
         }
 
-        // Hallucination Effect (Unchanged)
+        // Hallucination Effect
         function manageHallucinationEffect(isActive) {
             if (!gameState.gameStarted || !gameState.players[gameState.currentPlayer]) return;
             const currentPlayerId = gameState.players[gameState.currentPlayer]?.id;
@@ -1094,7 +1214,7 @@
                     });
                     const mesh = new THREE.Mesh(geometry, material);
                     mesh.playerId = currentPlayerId;
-                    mesh.uniqueId = i; // Added for varied movement tracking
+                    mesh.uniqueId = i;
                     
                     scene.add(mesh);
                     hallucinationObjects.push(mesh);
@@ -1116,7 +1236,6 @@
         function animate(time) {
             requestAnimationFrame(animate);
             
-            // Safety check for initial time value
             if (!time) time = 0;
             if (!lastTime) lastTime = time;
 
@@ -1133,23 +1252,20 @@
                     `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
             }
 
-            // Animate cube points (Subtle flickering/pulsing to simulate data flow)
+            // Animate cube points
             levels.forEach((levelPoints, levelIndex) => {
                 levelPoints.forEach((point, pointIndex) => {
-                    // Add a subtle flicker to the opacity
                     const baseOpacity = 0.7;
                     const flicker = Math.random() * 0.2;
                     point.material.opacity = baseOpacity + flicker;
                 });
             });
             
-            // Animate player balls (Fluid movement)
+            // Animate player balls
             playerBalls.forEach((ball, index) => {
-                // Enhance the glow pulse slightly
                 const glowIntensity = 2.5 + Math.sin(timeSec * 3 + index) * 0.5;
                 ball.material.emissiveIntensity = glowIntensity;
 
-                // Smooth movement (Lerp) for fluidity
                 if (ball.targetY !== undefined) {
                     ball.position.y += (ball.targetY - ball.position.y) * 0.12;
                 }
@@ -1163,7 +1279,6 @@
                     
                     const playerBall = playerBalls[obj.playerId];
                     if (playerBall) {
-                        // Use uniqueId instead of id (which might be undefined if not explicitly set)
                         const movementId = obj.uniqueId || 0;
                         obj.position.x = playerBall.position.x + Math.sin(timeSec * 2 + movementId) * 4;
                         obj.position.z = playerBall.position.z + Math.cos(timeSec * 2 + movementId) * 4;
@@ -1175,19 +1290,15 @@
             updateParticles(deltaTime);
             updateCamera(); 
             
-            // Render using the EffectComposer instead of the standard renderer
-            // This applies the bloom effect to the final image
             if (composer) {
                 composer.render();
             } else {
-                // Fallback if composer didn't initialize
                 renderer.render(scene, camera);
             }
         }
 
         // --- Event Handlers & Initialization ---
 
-        // Handle window resize (Must update composer and bloom pass sizes too)
         window.addEventListener('resize', () => {
             const width = window.innerWidth;
             const height = window.innerHeight;
@@ -1212,12 +1323,11 @@
 
         // Initialize the game environment
         function initializeGame() {
-            setupPostProcessing(); // Initialize Bloom first
+            setupPostProcessing();
             createCubeStructure();
             initParticles();
             updateEnvironmentVisuals();
             
-            // Initial camera position
             camera.position.set(15, 8, 15);
             camera.lookAt(0, 0, 0);
 
